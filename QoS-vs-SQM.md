@@ -1,40 +1,54 @@
 # QoS vs SQM
 
-This script supports two shaping modes. The mode is chosen in Step 0 of the setup wizard and stored in `/etc/gl-qos-vlan.conf`.
+## Which Mode Should You Choose?
 
-## QoS mode
+### Choose QoS if you have:
+- Multiple VLANs or SSIDs with different needs
+- WAN upload bandwidth to prioritize
+- Need hard caps per network segment
+- Tailscale mesh traffic that needs priority
 
-QoS mode assigns traffic classes by bridge or interface. It creates an HTB root qdisc on each selected interface and maps traffic to priority classes using nft marks.
+**Best for**: "LAN has priority over Guest during video calls"
 
-This is the right choice when you want:
+### Choose SQM if you have:
+- Single WAN connection with bufferbloat issues
+- Simple home network without VLAN priorities
+- Want automatic queue management
+- Need fairness across all devices
 
-- LAN devices to have higher priority than IoT or Guest devices
-- Tailscale traffic treated as high-priority management traffic
-- Per-SSID or per-VLAN priority instead of simple overall limits
+**Best for**: "I want my uploads to not choke my download"
 
-In QoS mode, the script:
+---
 
-- Creates HTB classes for each bridge
-- Applies CAKE as a leaf qdisc on each class when enabled
-- Sets nft marks in the `preraw` chain based on ingress interface name
+## Technical Differences
 
-## SQM mode
+| Feature | QoS Mode | SQM Mode |
+|---------|----------|----------|
+| Architecture | WAN-rooted HTB + per-VLAN classes | Single WAN CAKE qdisc |
+| Priority Classes | LAN > IoT > Guest | All traffic equal (flow-based) |
+| Upload Shaping | Hard cap + priority | CAKE handles automatically |
+| Download Shaping | Via bridge-level shaping | Not implemented |
+| Tailscale Priority | Yes (highest) | No |
+| nft Classification | Yes (fwmark → tc fw filter) | No |
+| Use Case | Multi-VLAN, business | Home, bufferbloat |
 
-SQM mode uses CAKE on the WAN side to reduce bufferbloat. It is simpler than per-VLAN QoS and does not create separate classes for LAN, IoT, and Guest.
+---
 
-This is the right choice when you want:
+## Implementation
 
-- Simple overall bandwidth shaping
-- Bufferbloat reduction without VLAN priority rules
-- A configuration closer to standard OpenWrt `sqm-scripts` behavior
+### QoS Mode
+```
+WAN egress (eth0): HTB root
+├── Class 1:10 LAN/tailscale (prio 1) [+ bridge shaping]
+├── Class 1:20 IoT (prio 2)
+├── Class 1:30 Guest (prio 3)
+└── nft marks steer traffic to classes
+```
 
-In SQM mode, the script:
-
-- Applies CAKE directly on the WAN interface
-- Uses simpler tc configuration without per-bridge HTB classes
-- Skips the VLAN/SSID priority mapping step
-
-## When to use which
-
-- Use **QoS** if you have multiple VLANs or SSIDs and care which traffic wins under congestion.
-- Use **SQM** if you mostly want smoother latency and do not need per-VLAN priority.
+### SQM Mode
+```
+WAN egress (eth0): CAKE diffserv
+- Automatic flow isolation
+- CoD (Connection-Oriented Data) prioritization
+- Built-in fq_codel algorithm
+```

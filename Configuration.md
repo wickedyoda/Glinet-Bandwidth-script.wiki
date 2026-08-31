@@ -1,50 +1,85 @@
 # Configuration
 
-The setup wizard writes `/etc/gl-qos-vlan.conf` on the router. You can edit this file directly to change bandwidth limits, enable or disable CAKE, or switch persistence behavior without rerunning the full wizard.
+Edit `/etc/gl-qos-vlan.conf` on the router or use the setup wizard.
 
-## Example configuration
+---
+
+## Main Settings
 
 ```bash
-# Bandwidth limits in kbit/s
-QOS_LAN_BW_UP=200000
-QOS_LAN_BW_DOWN=500000
-QOS_IOT_BW_UP=50000
-QOS_IOT_BW_DOWN=100000
-QOS_GUEST_BW_UP=20000
-QOS_GUEST_BW_DOWN=50000
-QOS_TAILSCALE_BW_UP=50000
-QOS_TAILSCALE_BW_DOWN=100000
+# WAN bandwidth limits (kilobits per second)
+WAN_BW_UP=100000          # 100 Mbps upload
+WAN_BW_DOWN=500000        # 500 Mbps download
 
-# Enable or disable CAKE leaf qdisc
+# Traffic shaping mode
+QOS_MODE=qos              # or 'sqm'
+
+# Router model (auto-detected if not set)
+QOS_MODEL=flint3          # flint2, flint3, flint4, slate7, slate7pro, beryl7, flint3e
+```
+
+---
+
+## Per-VLAN Limits
+
+```bash
+# LAN bandwidth (br-lan + tailscale0 combined)
+QOS_LAN_BW_UP=200000      # 200 Mbps
+QOS_LAN_BW_DOWN=500000    # 500 Mbps
+
+# IoT devices (br-iot)
+QOS_IOT_BW_UP=100000      # 100 Mbps
+QOS_IOT_BW_DOWN=200000    # 200 Mbps
+
+# Guest network (br-guest)
+QOS_GUEST_BW_UP=100000    # 100 Mbps
+QOS_GUEST_BW_DOWN=200000  # 200 Mbps
+
+# Tailscale mesh
+QOS_TAILSCALE_BW_UP=200000    # 200 Mbps
+QOS_TAILSCALE_BW_DOWN=500000  # 500 Mbps
+```
+
+---
+
+## Advanced Settings
+
+```bash
+# Enable CAKE leaf qdisc on all classes
 CAKE_ENABLE=1
 
 # Persistence mode
-PERSISTENT=1
+PERSISTENT=1              # 0=disabled, 1=enabled
+
+# Debug logging
+DEBUG=0
 ```
 
-## Fields
+---
 
-| Field | Purpose |
-|-------|---------|
-| `QOS_LAN_BW_UP` | Upload limit for `br-lan` |
-| `QOS_LAN_BW_DOWN` | Download limit for `br-lan` |
-| `QOS_IOT_BW_UP` | Upload limit for `br-iot` |
-| `QOS_IOT_BW_DOWN` | Download limit for `br-iot` |
-| `QOS_GUEST_BW_UP` | Upload limit for `br-guest` |
-| `QOS_GUEST_BW_DOWN` | Download limit for `br-guest` |
-| `QOS_TAILSCALE_BW_UP` | Upload limit for `tailscale0` |
-| `QOS_TAILSCALE_BW_DOWN` | Download limit for `tailscale0` |
-| `CAKE_ENABLE` | `1` enables CAKE, `0` disables it |
-| `PERSISTENT` | `1` enables startup hooks, `0` disables them |
-
-## Applying changes
-
-After editing `/etc/gl-qos-vlan.conf`, restart the script to apply the new values:
+## Applying Changes
 
 ```sh
-glinet-vlan-qos.sh restart
+# Reload config
+source /etc/gl-qos-vlan.conf
+
+# Reapply QoS
+/usr/local/sbin/glinet-vlan-qos.sh restart
+
+# Or just stop/start
+/usr/local/sbin/glinet-vlan-qos.sh stop
+/usr/local/sbin/glinet-vlan-qos.sh start
 ```
 
-## Model defaults
+---
 
-Different models use different default bandwidth values. The main script selects defaults based on detected model and mode. If you want the same behavior across multiple routers, copy the same config file to each device.
+## Quick Reference
+
+| Command | Effect |
+|---------|--------|
+| `qos.sh status` | Show current settings |
+| `qos.sh detect` | Show detected model |
+| `qos.sh start` | Apply QoS |
+| `qos.sh stop` | Remove all QoS |
+| `qos.sh restart` | Stop then start |
+| `qos.sh uninstall` | Remove all traces |

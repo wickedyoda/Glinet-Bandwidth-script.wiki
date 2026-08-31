@@ -1,59 +1,80 @@
 # Persistence
 
-Persistence controls whether QoS/SQM is reapplied automatically after reboots, network restarts, and firmware upgrades.
+## Overview
 
-## Persistent mode
+Persistence ensures QoS settings survive reboots, network changes, and firmware upgrades.
 
-When persistence is enabled, the script installs two hooks:
+---
 
-- `/etc/gl-switch.d/vlan-qos.sh` — runs after GL.iNet network switches or WiFi restarts
-- `/etc/rc.local` entry — runs during boot
+## Enabled Mode (`PERSISTENT=1`)
 
-This means QoS survives:
+When you enable persistence during setup, the script installs three components:
 
-- Router reboots
-- Firmware upgrades
-- UI-triggered network changes
+### 1. Boot Hook (`/etc/rc.local`)
+```bash
+# VLAN QoS persistence
+if [ -x /usr/local/sbin/glinet-vlan-qos.sh ]; then
+  /usr/local/sbin/glinet-vlan-qos.sh start >/dev/null 2>&1 || true
+fi
+```
 
-It does not survive:
+### 2. Network Change Hook (`/etc/gl-switch.d/vlan-qos.sh`)
+GL.iNet firmware invokes scripts in `/etc/gl-switch.d/` when the physical network switch changes. This hook ensures QoS restarts after switch events.
 
-- Factory reset
+### 3. Firmware Upgrade Protection (`/etc/sysupgrade.conf.d/glinet-qos.conf`)
+```
+/usr/local/sbin/glinet-vlan-qos.sh
+/etc/gl-qos-vlan.conf
+```
+OpenWrt's sysupgrade preserves files listed in this directory and in `/etc/sysupgrade.conf`.
 
-If you factory reset the router, you will need to rerun the setup wizard.
+---
 
-## Manual/Testing mode
+## Disabled Mode (`PERSISTENT=0`)
 
-When persistence is disabled, no startup hooks are installed. The configuration remains active until:
+No hooks are installed. QoS is applied manually only.
 
-- Reboot
-- Firmware upgrade
-- Manual stop/restart that removes qdiscs
+---
 
-Use this mode when:
+## What Survives
 
-- You are testing the script on a new model
-- You only want temporary shaping
-- You want to verify behavior before committing to auto-start
+| Event | Persistence=1 | Persistence=0 |
+|-------|---------------|---------------|
+| Reboot | ✅ | ❌ |
+| Network switch event | ✅ | ❌ |
+| Firmware upgrade | ✅ | ❌ |
+| Factory reset | ❌ | ❌ |
+| config.load changes | ✅ | ❌ |
 
-## Checking persistence
+---
 
+## Manual Verification
+
+Check if persistence is installed:
 ```sh
-# Verify startup hook exists
+# Boot hook
+grep -l glinet-vlan-qos.sh /etc/rc.local 2>/dev/null
+
+# Network hook  
 ls -la /etc/gl-switch.d/vlan-qos.sh
 
-# Verify boot entry exists
-grep glinet-vlan-qos /etc/rc.local
-
-# Test persistence manually
-/etc/gl-switch.d/vlan-qos.sh
+# Upgrade protection
+cat /etc/sysupgrade.conf.d/glinet-qos.conf
+ls -la /lib/upgrade/retain.d/ 2>/dev/null
 ```
 
-## Removing persistence
+---
 
-Run the uninstall command from the main script:
+## Manual Control
 
 ```sh
-glinet-vlan-qos.sh uninstall
-```
+# Apply QoS
+/etc/gl-switch.d/vlan-qos.sh start
 
-This removes startup hooks and the installed script files.
+# Or run directly
+/usr/local/sbin/glinet-vlan-qos.sh start
+
+# Check status
+tc qdisc show dev eth0
+nft list table inet gl-qos
+```

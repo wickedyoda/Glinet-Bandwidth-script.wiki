@@ -1,90 +1,130 @@
 # Troubleshooting
 
-## Model detection fails
+## Common Issues
 
-If the setup wizard cannot detect your model, it warns you and asks whether to continue with Flint 2-safe defaults.
+### Model Detection Fails
 
-To investigate:
+**Symptom**: "Unknown model" or warning message
 
+**Check**:
 ```sh
-cat /etc/board.json | grep -i '"id"'
+cat /etc/board.json | grep -E '"model"|"name"'
 ```
 
-If you know your model, select it manually in the wizard instead of using auto-detect.
-
-If you must run non-interactively, set the model manually:
-
+**Fix**: Select your model manually in the wizard (Step 1-7) or set:
 ```sh
-export QOS_MODEL=flint2
-glinet-vlan-qos.sh start
+export QOS_MODEL=flint3
 ```
 
-## QoS looks like it did nothing
+---
 
-Check what the script actually applied:
+### WAN Egress Not Shaped
 
+**Symptom**: Upload bandwidth not limited
+
+**Check**:
 ```sh
-# Show HTB qdiscs
-tc qdisc show dev br-lan
-tc qdisc show dev br-iot
-tc qdisc show dev br-guest
-tc qdisc show dev tailscale0
-
-# Show classes
-tc class show dev br-lan
-
-# Show nft marks
+tc qdisc show dev eth0
+tc class show dev eth0
 nft list table inet gl-qos
 ```
 
-If qdiscs are missing, rerun the setup wizard or run:
-
+**Fix**:
 ```sh
-glinet-vlan-qos.sh start
+# Verify WAN interface detected
+ip addr show | grep UP
+grep WAN_IF /etc/gl-qos-vlan.conf
+
+# Restart QoS
+/usr/local/sbin/glinet-vlan-qos.sh restart
 ```
 
-## Flint 2 / Flint 4 / Slate 7 Pro / Beryl 7 shows no `u32` filters
+---
 
-This is expected on `tc-tiny` devices. These models use a simpler tc implementation without `u32` filter support. The script skips `u32` automatically and still applies HTB + nft marking.
+### CAKE Not Attaching
 
-## Persistence does not survive reboot
+**Symptom**: `tc qdisc show` shows no CAKE leafs
 
-Check both persistence paths:
-
+**Check**:
 ```sh
+dmesg | grep -i cake
+tc qdisc show dev eth0
+```
+
+**Fix**: The script now uses valid `cake ethernet` keyword. If issues persist:
+```sh
+# Manual CAKE attachment
+tc qdisc add dev eth0 parent 1:10 handle 10: cake ethernet besteffort
+```
+
+---
+
+### Persistence Not Working
+
+**Symptom**: QoS stops after reboot or upgrade
+
+**Check**:
+```sh
+# Boot hook
+ls -la /etc/rc.local | grep qos
+
+# Network hook
 ls -la /etc/gl-switch.d/vlan-qos.sh
-grep glinet-vlan-qos /etc/rc.local
+
+# Upgrade protection
+cat /etc/sysupgrade.conf.d/glinet-qos.conf
 ```
 
-If either is missing, rerun the setup wizard and choose persistent mode, or manually reinstall:
+**Fix**: Run setup wizard with persistence enabled or manually:
+```sh
+echo '# VLAN QoS' >> /etc/rc.local
+echo 'if [ -x /usr/local/sbin/glinet-vlan-qos.sh ]; then' >> /etc/rc.local
+echo '  /usr/local/sbin/glinet-vlan-qos.sh start' >> /etc/rc.local
+echo 'fi' >> /etc/rc.local
+```
+
+---
+
+### fwmark/Traffic Classification Not Working
+
+**Symptom**: Wrong traffic gets wrong priority
+
+**Check**:
+```sh
+nft list table inet gl-qos
+tc filter show dev eth0 | grep -E "handle|fwmark"
+```
+
+**Fix**: 
+```sh
+# Flush and restart
+nft delete table inet gl-qos 2>/dev/null || true
+/usr/local/sbin/glinet-vlan-qos.sh restart
+
+# Verify marks
+nft list table inet gl-qos
+```
+
+---
+
+## Debugging Commands
 
 ```sh
-glinet-vlan-qos.sh install
+# Full status
+/usr/local/sbin/glinet-vlan-qos.sh status
+
+# Model detection
+/usr/local/sbin/glinet-vlan-qos.sh detect
+
+# Show all qdiscs
+tc qdisc show
+
+# Show all classes
+tc class show
+
+# Show nft table
+nft list table inet gl-qos
+
+# Router logs
+logread | grep gl-qos
 ```
-
-## Bridge not shaped
-
-If a bridge is missing from `tc qdisc show`, verify that the interface exists:
-
-```sh
-ip -br link show type bridge
-ls -d /sys/class/net/br-lan /sys/class/net/br-iot /sys/class/net/br-guest /sys/class/net/tailscale0 2>/dev/null
-```
-
-The script only shapes interfaces that exist. If `br-iot` is missing, it will not create a qdisc for it.
-
-## Need to remove all changes
-
-Run:
-
-```sh
-glinet-vlan-qos.sh stop
-glinet-vlan-qos.sh uninstall
-```
-
-This removes:
-
-- HTB qdiscs
-- nft table `inet gl-qos`
-- persistence hooks
-- installed script files
