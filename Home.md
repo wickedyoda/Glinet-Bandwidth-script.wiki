@@ -1,5 +1,7 @@
 # GL.iNet Bandwidth Script Wiki
 
+![GL.iNet Logo](glinet-logo.png)
+
 ## Pages
 - [Home](Home)
 - [Supported Models](Supported-Models)
